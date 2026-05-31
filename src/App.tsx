@@ -6,11 +6,13 @@ import {
   generateSolarCurve,
   generateWindCurve,
   generateHydroCurve,
+  generateIPPCurve,
   generateMarketPrices
 } from './utils/optimizer';
 import type {
   Generator,
   Market,
+  WeatherEvent,
   SimulationParams,
   SimulationResult
 } from './utils/optimizer';
@@ -42,6 +44,7 @@ const demandToday = generateDemandCurve(1580, 0.48, 42); // Slightly higher dema
 const solarForecast = generateSolarCurve(350); // Peak solar 350 MW
 const windForecast = generateWindCurve(120, 55); // Peak wind 120 MW
 const hydroForecast = generateHydroCurve(100);  // Peak hydro 100 MW
+const ippForecast = generateIPPCurve(200, 33);   // IPP base 200 MW
 
 const rtmPriceCurve = generateMarketPrices(3.8, 88).buyPrices;
 const iexPriceCurve = generateMarketPrices(4.2, 22).buyPrices;
@@ -63,11 +66,12 @@ function App() {
   const [generators, setGenerators] = useState<Generator[]>(DEFAULT_GENERATORS);
   const [markets, setMarkets] = useState<Market[]>(DEFAULT_MARKETS(rtmPriceCurve, iexPriceCurve));
   
-  // Cloud Drop Event (Task 3)
-  const [cloudEventBlock] = useState<number>(15); // Drop starts at block 15
-  const [cloudEventSeverity] = useState<number>(0.5); // 50% solar loss
-  const [solarOutageActive, setSolarOutageActive] = useState<boolean>(true);
-  const [userApprovedSolarAction, setUserApprovedSolarAction] = useState<boolean>(false);
+  // Weather Events (Task 3)
+  const [weatherEvents] = useState<WeatherEvent[]>([
+    { block: 15, severity: 0.5, type: 'cloud', durationBlocks: 8 },
+  ]);
+  const [userApprovedActions, setUserApprovedActions] = useState<{ [alertId: string]: boolean }>({});
+  const [userRejectedActions, setUserRejectedActions] = useState<{ [alertId: string]: boolean }>({});
 
   // Theme effect
   useEffect(() => {
@@ -84,6 +88,7 @@ function App() {
       solar: solarForecast.map(s => Math.round(s * solarMultiplier)),
       wind: windForecast.map(w => Math.round(w * windMultiplier)),
       hydro: hydroForecast.map(h => Math.round(h * hydroMultiplier)),
+      ipp: ippForecast,
     };
   }, [peakSolar, peakWind, peakHydro]);
 
@@ -95,13 +100,12 @@ function App() {
       demandYesterday,
       demandToday,
       mustRuns: currentMustRuns,
-      cloudEventBlock,
-      cloudEventSeverity,
-      solarOutageActive,
-      userApprovedSolarAction,
+      weatherEvents,
+      userApprovedActions,
+      userRejectedActions,
     };
     return runFullSimulation(params);
-  }, [generators, markets, currentMustRuns, cloudEventBlock, cloudEventSeverity, solarOutageActive, userApprovedSolarAction]);
+  }, [generators, markets, currentMustRuns, weatherEvents, userApprovedActions, userRejectedActions]);
 
   // Playback timer
   useEffect(() => {
@@ -141,23 +145,18 @@ function App() {
 
   // Callbacks for Copilot Recommendations (Task 3)
   const handleApproveAction = (alertId: string) => {
-    if (alertId.startsWith('solar_drop_')) {
-      setUserApprovedSolarAction(true);
-      // Trigger a visual confirmation success alert
-    }
+    setUserApprovedActions(prev => ({ ...prev, [alertId]: true }));
   };
 
   const handleRejectAction = (alertId: string) => {
-    if (alertId.startsWith('solar_drop_')) {
-      setSolarOutageActive(false); // Disable cloud event representation or handle default
-    }
+    setUserRejectedActions(prev => ({ ...prev, [alertId]: true }));
   };
 
   const handleReset = () => {
     setCurrentBlock(1);
     setIsPlaying(false);
-    setUserApprovedSolarAction(false);
-    setSolarOutageActive(true);
+    setUserApprovedActions({});
+    setUserRejectedActions({});
   };
 
   const handleStep = (dir: number) => {
